@@ -1,0 +1,125 @@
+# Taskfile for llm-shared-mcp
+# See: https://taskfile.dev/
+version: '3'
+
+vars:
+  BUILD_DIR: build
+  PROJECT_NAME: llm-shared-mcp
+  PKG: github.com/lepinkainen/llm-shared-mcp
+  # Default mounted llm-shared checkout, override with LLM_SHARED_ROOT
+  LLM_SHARED_ROOT: '{{.LLM_SHARED_ROOT | default "/Users/shrike/projects/llm-shared"}}'
+  VERSION:
+    sh: |
+      tag=$(git describe --tags 2>/dev/null || echo "dev")
+      commit=$(git log -n 1 --format=%h 2>/dev/null || echo "unknown")
+      if [ "$tag" = "dev" ]; then
+        echo "dev-$(date '+%Y-%m-%d_%H:%M:%S')"
+      else
+        echo "$tag-$commit"
+      fi
+  GIT_HASH:
+    sh: git log -n 1 --format=%h 2>/dev/null || echo "unknown"
+  BUILD_TIME:
+    sh: date -u '+%Y-%m-%dT%H:%M:%SZ'
+  LDFLAGS: >-
+    -X main.version={{.VERSION}}
+    -X main.gitHash={{.GIT_HASH}}
+    -X main.buildTime={{.BUILD_TIME}}
+
+tasks:
+  build:
+    desc: Build the project
+    deps: [test, lint]
+    cmds:
+      - task: build-go
+
+  build-linux:
+    desc: Build for Linux (VPS deployment)
+    deps: [test, lint]
+    env:
+      GOOS: linux
+      GOARCH: amd64
+      CGO_ENABLED: '0'
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go build -v -ldflags="{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.PROJECT_NAME}}-linux-amd64 .
+
+  build-ci:
+    desc: Build for CI/CD (build only)
+    cmds:
+      - task: build-go
+
+  build-go:
+    desc: Build Go binary
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go build -v -ldflags="{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.PROJECT_NAME}} .
+    sources:
+      - ./**/*.go
+      - go.mod
+      - go.sum
+    generates:
+      - "{{.BUILD_DIR}}/{{.PROJECT_NAME}}"
+
+  test:
+    desc: Run tests
+    cmds:
+      - go test ./...
+
+  test-ci:
+    desc: Run tests with coverage for CI
+    cmds:
+      - go test -coverprofile=coverage.out -covermode=atomic ./...
+
+  lint:
+    desc: Lint code
+    cmds:
+      - gofmt -l -w .
+      - go vet ./...
+      - golangci-lint run
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - rm -rf {{.BUILD_DIR}}
+
+  run:
+    desc: Run the server over stdio against the local llm-shared checkout
+    deps: [build-go]
+    cmds:
+      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.LLM_SHARED_ROOT}}
+
+  serve:
+    desc: Run the server over streamable HTTP on :8080, read-only
+    deps: [build-go]
+    cmds:
+      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -transport http -addr :8080 -root {{.LLM_SHARED_ROOT}}
+
+  serve-write:
+    desc: Run the server over streamable HTTP on :8080 with add_guidance enabled (needs $LLM_SHARED_TOKEN)
+    deps: [build-go]
+    cmds:
+      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -transport http -addr :8080 -root {{.LLM_SHARED_ROOT}} -write
+
+  inspect:
+    desc: Open the MCP Inspector against the stdio server
+    deps: [build-go]
+    cmds:
+      - npx @modelcontextprotocol/inspector ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.LLM_SHARED_ROOT}}
+
+  install:
+    desc: Register the server with Claude Code (user scope)
+    deps: [build-go]
+    cmds:
+      - claude mcp add llm-shared --scope user -- {{.TASKFILE_DIR}}/{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.LLM_SHARED_ROOT}}
+
+  # Advisory tooling (not part of `lint`)
+  vuln-go:
+    desc: Scan dependencies for known vulnerabilities (advisory)
+    cmds:
+      - govulncheck ./...
+
+  deadcode-go:
+    desc: Report unreachable Go functions (advisory)
+    cmds:
+      - deadcode -test ./...
