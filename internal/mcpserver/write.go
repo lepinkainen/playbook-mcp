@@ -9,7 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lepinkainen/llm-shared-mcp/internal/catalog"
+	"github.com/lepinkainen/playbook-mcp/internal/catalog"
 )
 
 // --- add_guidance ---

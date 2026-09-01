@@ -1,4 +1,4 @@
-# llm-shared-mcp — Project Purpose
+# playbook — Project Purpose
 
 ## What it is
 
@@ -24,7 +24,7 @@ any project can add guidance and have it stick.
 - Six tools when `-write` is set, five otherwise: `list_guidelines`,
   `get_guideline`, `search_guidelines`, `list_templates`, `get_template`, and
   `add_guidance`
-- MCP resources at `llm-shared://<path>`, one per indexed file, for clients that
+- MCP resources at `playbook://<path>`, one per indexed file, for clients that
   support resource browsing (`@`-mentions in Claude Code)
 - Content is classified by path convention into scopes — `generic` for
   language-agnostic guidance, and one scope per language (`go`, `python`,

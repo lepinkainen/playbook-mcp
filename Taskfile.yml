@@ -1,13 +1,13 @@
-# Taskfile for llm-shared-mcp
+# Taskfile for playbook
 # See: https://taskfile.dev/
 version: '3'
 
 vars:
   BUILD_DIR: build
-  PROJECT_NAME: llm-shared-mcp
-  PKG: github.com/lepinkainen/llm-shared-mcp
-  # Default mounted llm-shared checkout, override with LLM_SHARED_ROOT
-  LLM_SHARED_ROOT: '{{.LLM_SHARED_ROOT | default "/Users/shrike/projects/llm-shared"}}'
+  PROJECT_NAME: playbook
+  PKG: github.com/lepinkainen/playbook-mcp
+  # Default mounted llm-shared checkout, override with PLAYBOOK_ROOT
+  PLAYBOOK_ROOT: '{{.PLAYBOOK_ROOT | default "/Users/shrike/projects/llm-shared"}}'
   VERSION:
     sh: |
       tag=$(git describe --tags 2>/dev/null || echo "dev")
@@ -87,31 +87,31 @@ tasks:
     desc: Run the server over stdio against the local llm-shared checkout
     deps: [build-go]
     cmds:
-      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.LLM_SHARED_ROOT}}
+      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.PLAYBOOK_ROOT}}
 
   serve:
     desc: Run the server over streamable HTTP on :8080, read-only
     deps: [build-go]
     cmds:
-      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -transport http -addr :8080 -root {{.LLM_SHARED_ROOT}}
+      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -transport http -addr :8080 -root {{.PLAYBOOK_ROOT}}
 
   serve-write:
-    desc: Run the server over streamable HTTP on :8080 with add_guidance enabled (needs $LLM_SHARED_TOKEN)
+    desc: Run the server over streamable HTTP on :8080 with add_guidance enabled (needs $PLAYBOOK_TOKEN)
     deps: [build-go]
     cmds:
-      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -transport http -addr :8080 -root {{.LLM_SHARED_ROOT}} -write
+      - ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -transport http -addr :8080 -root {{.PLAYBOOK_ROOT}} -write
 
   inspect:
     desc: Open the MCP Inspector against the stdio server
     deps: [build-go]
     cmds:
-      - npx @modelcontextprotocol/inspector ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.LLM_SHARED_ROOT}}
+      - npx @modelcontextprotocol/inspector ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.PLAYBOOK_ROOT}}
 
   install:
     desc: Register the server with Claude Code (user scope)
     deps: [build-go]
     cmds:
-      - claude mcp add llm-shared --scope user -- {{.TASKFILE_DIR}}/{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.LLM_SHARED_ROOT}}
+      - claude mcp add playbook --scope user -- {{.TASKFILE_DIR}}/{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.PLAYBOOK_ROOT}}
 
   # Advisory tooling (not part of `lint`)
   vuln-go:

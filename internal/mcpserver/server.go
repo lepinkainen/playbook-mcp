@@ -1,4 +1,4 @@
-// Package mcpserver wires up the llm-shared MCP server: five tools for
+// Package mcpserver wires up the playbook MCP server: five tools for
 // browsing and searching guidelines/templates, an optional sixth tool to
 // write guidance back, plus one MCP resource per catalog entry.
 package mcpserver
@@ -14,10 +14,10 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lepinkainen/llm-shared-mcp/internal/catalog"
+	"github.com/lepinkainen/playbook-mcp/internal/catalog"
 )
 
-const resourceURIPrefix = "llm-shared://"
+const resourceURIPrefix = "playbook://"
 
 const instructions = `Shared development conventions, coding guidelines, and file templates for ` +
 	`this workspace: preferred libraries and build/lint/CI setup for Go, Python, JavaScript, and ` +
@@ -47,8 +47,8 @@ func New(c *catalog.Catalog, version string, writable bool) *mcp.Server {
 	}
 
 	s := mcp.NewServer(&mcp.Implementation{
-		Name:    "llm-shared",
-		Title:   "LLM Shared Conventions",
+		Name:    "playbook",
+		Title:   "Playbook — Shared Development Conventions",
 		Version: version,
 	}, &mcp.ServerOptions{
 		Instructions: instr,

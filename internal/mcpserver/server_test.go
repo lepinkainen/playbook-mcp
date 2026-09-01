@@ -13,7 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/lepinkainen/llm-shared-mcp/internal/catalog"
+	"github.com/lepinkainen/playbook-mcp/internal/catalog"
 )
 
 const fixtureRoot = "../catalog/testdata/fixture"
@@ -390,7 +390,7 @@ func TestResources(t *testing.T) {
 		t.Fatal("ListResources returned no resources")
 	}
 
-	const knownURI = "llm-shared://README.md"
+	const knownURI = "playbook://README.md"
 	readRes, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: knownURI})
 	if err != nil {
 		t.Fatalf("ReadResource(%q) failed: %v", knownURI, err)
@@ -402,7 +402,7 @@ func TestResources(t *testing.T) {
 		t.Errorf("MIMEType = %q, want text/markdown", readRes.Contents[0].MIMEType)
 	}
 
-	const bogusURI = "llm-shared://does/not/exist.md"
+	const bogusURI = "playbook://does/not/exist.md"
 	if _, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: bogusURI}); err == nil {
 		t.Fatalf("ReadResource(%q) unexpectedly succeeded", bogusURI)
 	}

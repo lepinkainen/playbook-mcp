@@ -1,4 +1,4 @@
-# llm-shared-mcp
+# playbook
 
 An [MCP](https://modelcontextprotocol.io) server that serves the
 [`llm-shared`](https://github.com/lepinkainen/llm-shared) conventions repository
@@ -27,8 +27,8 @@ where they belong in a consuming project.
 ## Installation
 
 ```sh
-git clone https://github.com/lepinkainen/llm-shared-mcp
-cd llm-shared-mcp
+git clone https://github.com/lepinkainen/playbook
+cd playbook
 task build
 ```
 
@@ -49,24 +49,24 @@ task install
 or by hand:
 
 ```sh
-claude mcp add llm-shared --scope user -- \
-  /path/to/llm-shared-mcp/build/llm-shared-mcp -root /path/to/llm-shared
+claude mcp add playbook --scope user -- \
+  /path/to/playbook/build/playbook -root /path/to/llm-shared
 ```
 
 Run it directly:
 
 ```sh
 # stdio (default)
-llm-shared-mcp -root /path/to/llm-shared
+playbook -root /path/to/llm-shared
 
 # streamable HTTP
-llm-shared-mcp -transport http -addr :8080 -root /path/to/llm-shared
+playbook -transport http -addr :8080 -root /path/to/llm-shared
 
 # writable, over stdio
-llm-shared-mcp -root /path/to/llm-shared -write
+playbook -root /path/to/llm-shared -write
 ```
 
-`-root` may also be supplied as the `LLM_SHARED_ROOT` environment variable.
+`-root` may also be supplied as the `PLAYBOOK_ROOT` environment variable.
 
 ### Tools
 
@@ -81,8 +81,8 @@ llm-shared-mcp -root /path/to/llm-shared -write
 
 ### Resources
 
-Every indexed file is also exposed as a resource at `llm-shared://<path>` — for
-example `llm-shared://languages/go.md`. In Claude Code these are reachable
+Every indexed file is also exposed as a resource at `playbook://<path>` — for
+example `playbook://languages/go.md`. In Claude Code these are reachable
 through `@`-mentions and `/mcp`.
 
 ## Updating the content
@@ -137,14 +137,14 @@ does not include one):
 
 ```sh
 task build-linux
-export LLM_SHARED_TOKEN=$(openssl rand -hex 32)
-./build/llm-shared-mcp-linux-amd64 -transport http -addr :8080 \
+export PLAYBOOK_TOKEN=$(openssl rand -hex 32)
+./build/playbook-linux-amd64 -transport http -addr :8080 \
   -root /path/to/llm-shared -write
 ```
 
 Points to note:
 
-- `LLM_SHARED_TOKEN` (or `-auth-token-file`, a path to a file containing the
+- `PLAYBOOK_TOKEN` (or `-auth-token-file`, a path to a file containing the
   token) gates `/mcp` and `/`. There is no `-auth-token` flag — argv is visible
   in `ps` to every user on the host. `/whoami` stays unauthenticated by
   convention.

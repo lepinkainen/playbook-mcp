@@ -1,6 +1,6 @@
-module github.com/lepinkainen/llm-shared-mcp
+module github.com/lepinkainen/playbook-mcp
 
-go 1.26.7
+go 1.27
 
 require (
 	github.com/google/jsonschema-go v0.4.3

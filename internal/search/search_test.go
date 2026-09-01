@@ -3,7 +3,7 @@ package search
 import (
 	"testing"
 
-	"github.com/lepinkainen/llm-shared-mcp/internal/catalog"
+	"github.com/lepinkainen/playbook-mcp/internal/catalog"
 )
 
 const fixtureRoot = "../catalog/testdata/fixture"
