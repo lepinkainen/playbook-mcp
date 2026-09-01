@@ -19,8 +19,14 @@ func mustCatalog(t *testing.T) *catalog.Catalog {
 
 func TestSearch_EmptyQuery(t *testing.T) {
 	c := mustCatalog(t)
-	if hits := Search(c, "   ", "", 10); hits != nil {
+	hits := Search(c, "   ", "", 10)
+	if len(hits) != 0 {
 		t.Fatalf("Search with blank query returned %d hits, want none", len(hits))
+	}
+	// Empty, but not nil: a nil slice marshals to JSON null, and the tool
+	// output schema declares "array". See outputSchemaFor in internal/mcpserver.
+	if hits == nil {
+		t.Error("Search returned a nil slice; want an empty non-nil slice")
 	}
 }
 

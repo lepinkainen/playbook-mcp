@@ -4,6 +4,7 @@
 package search
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -38,7 +39,7 @@ type Hit struct {
 func Search(c *catalog.Catalog, query, scope string, limit int) []Hit {
 	tokens := tokenize(query)
 	if len(tokens) == 0 {
-		return nil
+		return []Hit{}
 	}
 	limit = clampLimit(limit)
 
@@ -157,12 +158,7 @@ func scopeMatches(scopes []string, scope string) bool {
 	if scope == "" || scope == "all" {
 		return true
 	}
-	for _, s := range scopes {
-		if s == scope {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(scopes, scope)
 }
 
 func capSnippet(s string) string {

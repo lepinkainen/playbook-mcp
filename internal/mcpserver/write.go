@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"unicode/utf8"
 
@@ -33,15 +34,24 @@ type AddGuidanceOut struct {
 }
 
 func registerAddGuidance(s *mcp.Server, c *catalog.Catalog, reg *resourceRegistry, h mcp.ResourceHandler) {
+	nonDestructive := false
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "add_guidance",
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Append Guidance to Shared Repo",
+			ReadOnlyHint:    false,
+			DestructiveHint: &nonDestructive, // appends only; never overwrites or deletes existing text
+			IdempotentHint:  false,           // calling twice with the same args appends twice
+		},
 		Description: "Append guidance to an existing guideline document. This edits the shared " +
-			"llm-shared repository used by every project that reads through this server: search with " +
-			"list_guidelines, get_guideline, or search_guidelines first, and don't duplicate a rule " +
-			"that's already there. Write terse prose in the document's existing voice, not a changelog " +
-			"entry. The server does not commit or push; it only writes the file and returns the absolute " +
-			"path, and the caller is responsible for committing it.",
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in AddGuidanceIn) (*mcp.CallToolResult, AddGuidanceOut, error) {
+			"llm-shared repository used by every project that reads through this server, so it may only " +
+			"be called after the user has explicitly approved this specific addition — never on your own " +
+			"judgment. Search with list_guidelines, get_guideline, or search_guidelines first, and don't " +
+			"duplicate a rule that's already there. Write terse prose in the document's existing voice, " +
+			"not a changelog entry. The server does not commit or push; it only writes the file and " +
+			"returns the absolute path, and the caller is responsible for committing it.",
+		OutputSchema: outputSchemaFor[AddGuidanceOut](),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AddGuidanceIn) (*mcp.CallToolResult, AddGuidanceOut, error) {
 		syncResources(s, c, reg, h)
 
 		// Membership in the catalog under Kind == "guideline" is the whole
@@ -68,11 +78,18 @@ func registerAddGuidance(s *mcp.Server, c *catalog.Catalog, reg *resourceRegistr
 			return nil, AddGuidanceOut{}, fmt.Errorf("content must not start with a top-level '# ' heading; use '## ' for a new section")
 		}
 
+		sectionName := ""
 		if in.Section != "" {
-			if _, _, ok := c.SectionContent(in.ID, in.Section); !ok {
+			name, _, ok := c.SectionContent(in.ID, in.Section)
+			if !ok {
 				return nil, AddGuidanceOut{}, fmt.Errorf(
 					"unknown section %q in %q; valid sections: %s", in.Section, in.ID, strings.Join(sectionNames(entry), ", "))
 			}
+			sectionName = name
+		}
+
+		if err := confirmAppend(ctx, req, in.ID, sectionName, content); err != nil {
+			return nil, AddGuidanceOut{}, err
 		}
 
 		name, path, err := c.AppendTo(in.ID, in.Section, content)
@@ -82,4 +99,40 @@ func registerAddGuidance(s *mcp.Server, c *catalog.Catalog, reg *resourceRegistr
 
 		return nil, AddGuidanceOut{ID: in.ID, Section: name, Path: path}, nil
 	})
+}
+
+// confirmAppend asks the connected client's user to approve the exact text
+// about to be appended, via MCP elicitation. When the client didn't declare
+// elicitation support at initialize time, it is skipped entirely and the
+// caller relies on the host's own MCP tool-approval prompt instead. Returns
+// nil only when the write should proceed: either the user accepted, or no
+// elicitation capability was offered.
+func confirmAppend(ctx context.Context, req *mcp.CallToolRequest, id, section, content string) error {
+	caps := req.Session.InitializeParams().Capabilities
+	if caps == nil || caps.Elicitation == nil {
+		return nil
+	}
+
+	where := fmt.Sprintf("%q (end of document)", id)
+	if section != "" {
+		where = fmt.Sprintf("%q, section %q", id, section)
+	}
+	msg := fmt.Sprintf("Append the following text to %s in the shared llm-shared repository:\n\n%s", where, content)
+
+	res, err := req.Session.Elicit(ctx, &mcp.ElicitParams{Message: msg})
+	if err != nil {
+		// The client advertised elicitation but the request could not be
+		// made — most likely a session negotiated at protocol version
+		// 2026-07-28 or later, where SEP-2322 forbids server-initiated
+		// elicitation outright. That is the "elicitation unavailable" case,
+		// not a refusal, so fall back to the host's own tool-approval
+		// prompt rather than making the tool unusable.
+		slog.Warn("mcpserver: elicitation unavailable, falling back to the host's approval prompt",
+			"tool", "add_guidance", "error", err)
+		return nil
+	}
+	if res.Action != "accept" {
+		return fmt.Errorf("add_guidance: user did not approve the write (%s)", res.Action)
+	}
+	return nil
 }

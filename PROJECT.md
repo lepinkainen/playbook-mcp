@@ -50,6 +50,13 @@ shows which bundles of documents repeat.
   supported — and require a bearer token whenever the transport is HTTP. A
   deployment run without `-write` stays read-only by construction: the write
   tool is never registered, not merely refused at call time.
+- **Writes require explicit user approval.** The corpus is a living guide of
+  best practices, not absolute truth: an agent is expected to flag where a
+  project's approach is better rather than silently conforming it, and to
+  propose guide changes rather than make them. `add_guidance` is annotated
+  non-read-only and elicits confirmation of the exact text before writing,
+  falling back to the host's own tool-approval prompt when the client offers
+  no elicitation capability.
 - **The server never touches git.** It writes a file and returns the absolute
   path; committing and pushing are out of band, done by whatever already has a
   shell open against the checkout.

@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document (whole file or one named section), written atomically; the server
   performs no git operations, and only ever registers the tool when `-write`
   is set
+- Audit framing: `list_guidelines` also returns the templates for the requested
+  scope with their destination paths, so a conformance check can see which
+  prescribed files a project is missing; `get_guideline` reports the template
+  ids its prose references
+- `add_guidance` requires explicit user approval: non-read-only tool
+  annotations plus MCP elicitation of the exact text, falling back to the
+  host's tool-approval prompt when the client offers no elicitation capability
 - `-auth-token-file` flag and `$LLM_SHARED_TOKEN` bearer auth on the HTTP
   transport, required to start with `-write`, applied to `/mcp` and `/` but
   not `/whoami`

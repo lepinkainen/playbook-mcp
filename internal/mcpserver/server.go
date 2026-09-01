@@ -5,11 +5,13 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lepinkainen/llm-shared-mcp/internal/catalog"
@@ -21,12 +23,16 @@ const instructions = `Shared development conventions, coding guidelines, and fil
 	`this workspace: preferred libraries and build/lint/CI setup for Go, Python, JavaScript, and ` +
 	`Swift/SwiftUI, Docker/GHCR patterns, shell tooling, and GitHub issue workflow. Call ` +
 	`list_guidelines before writing code, scaffolding a project, configuring CI or linting, or ` +
-	`choosing a library in any of these languages — prefer these conventions over language or ` +
-	`tool defaults. Use search_guidelines to find a specific rule, and list_templates / ` +
-	`get_template to fetch ready-to-copy config files.`
+	`choosing a library — and just as much when auditing, checking, or reviewing an existing project ` +
+	`against these conventions, where its templates double as a conformance checklist. Prefer these ` +
+	`conventions over language or tool defaults, but treat them as a living guide, not a spec: if a ` +
+	`project does something differently and its way is better, say so in your reply and explain why, ` +
+	`rather than silently conforming the project to the guide. Use search_guidelines to find a ` +
+	`specific rule, and list_templates / get_template to fetch or check config files against.`
 
 const writableInstructions = ` add_guidance can append to an existing guideline document (it never ` +
-	`creates new files); the caller, not the server, is responsible for committing the change.`
+	`creates new files), and only once the user has explicitly approved that specific text — never call ` +
+	`it on your own judgment. The caller, not the server, is responsible for committing the change.`
 
 // New builds an MCP server exposing the catalog's guidelines and templates
 // as tools and resources. version is reported in the server's
@@ -183,4 +189,37 @@ func sectionNames(e *catalog.Entry) []string {
 		names = append(names, s.Name)
 	}
 	return names
+}
+
+// outputSchemaFor builds the JSON Schema for a tool's output type, with
+// every ["null","array"] type union rewritten to a plain "array". The
+// generator marks Go slices nullable because a nil slice marshals to null,
+// but several MCP clients read "type" as a single string and either reject
+// the tool or drop the constraint. Every handler in this package builds its
+// slices with make(...) and never returns nil, so "array" is both more
+// portable and more accurate.
+func outputSchemaFor[T any]() *jsonschema.Schema {
+	s, err := jsonschema.For[T](nil)
+	if err != nil {
+		panic(fmt.Errorf("outputSchemaFor[%T]: %w", *new(T), err))
+	}
+	collapseNullable(s)
+	return s
+}
+
+// collapseNullable walks s recursively (through Items, Properties, and
+// AdditionalProperties) and rewrites every ["null", X] type union to the
+// plain type X.
+func collapseNullable(s *jsonschema.Schema) {
+	if s == nil {
+		return
+	}
+	if len(s.Types) == 2 && s.Types[0] == "null" {
+		s.Type, s.Types = s.Types[1], nil
+	}
+	collapseNullable(s.Items)
+	collapseNullable(s.AdditionalProperties)
+	for _, p := range s.Properties {
+		collapseNullable(p)
+	}
 }

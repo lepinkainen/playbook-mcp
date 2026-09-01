@@ -3,12 +3,14 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lepinkainen/llm-shared-mcp/internal/catalog"
@@ -66,6 +68,64 @@ func connectWritable(t *testing.T) (*mcp.ClientSession, string) {
 	srv := New(c, "test", true)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v0.0.1"}, nil)
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+
+	ctx := context.Background()
+	if _, err := srv.Connect(ctx, serverTransport, nil); err != nil {
+		t.Fatalf("server.Connect failed: %v", err)
+	}
+	session, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatalf("client.Connect failed: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return session, dir
+}
+
+// connectWritableElicit is connectWritable's variant that also attaches a
+// client-side elicitation handler, so add_guidance's confirm-before-write
+// gate can be exercised end to end (accept, decline, and — via connectWritable
+// itself, which sets no handler and so declares no elicitation capability —
+// the no-capability-proceeds case).
+//
+// The server rejects the client's SEP-2575 "server/discover" probe with
+// CodeUnsupportedProtocolVersion, exactly as in the SDK's own
+// TestInMemory_E2E_DiscoverFallback_UnsupportedProtocolVersion. That forces
+// mcp.NewClient's default Connect to fall back to the legacy "initialize"
+// handshake, which negotiates protocol version 2025-11-25 — the version
+// under which ServerSession.Elicit is still a synchronous RPC, matching how
+// most real-world MCP clients negotiate today. Answering discover truthfully
+// instead (e.g. by only trimming the advertised version list) doesn't work:
+// the SDK's built-in discover handler unconditionally records session state
+// as a side effect of merely being called, which then makes the client's
+// subsequent legacy initialize fail as a "duplicate initialize" — so the
+// probe must be intercepted before that handler runs at all.
+func connectWritableElicit(t *testing.T, handler func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error)) (*mcp.ClientSession, string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(fixtureRoot)); err != nil {
+		t.Fatalf("CopyFS(%q) failed: %v", fixtureRoot, err)
+	}
+
+	c, err := catalog.New(dir)
+	if err != nil {
+		t.Fatalf("catalog.New(%q) failed: %v", dir, err)
+	}
+
+	srv := New(c, "test", true)
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "server/discover" {
+				return nil, &jsonrpc.Error{Code: mcp.CodeUnsupportedProtocolVersion, Message: "unsupported protocol version"}
+			}
+			return next(ctx, method, req)
+		}
+	})
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v0.0.1"}, &mcp.ClientOptions{
+		ElicitationHandler: handler,
+	})
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 
 	ctx := context.Background()
@@ -184,6 +244,33 @@ func TestListGuidelinesTool(t *testing.T) {
 	if !found {
 		t.Fatalf("list_guidelines(scope=go) did not include languages/go.md: %+v", out.Guidelines)
 	}
+
+	tplFound := false
+	for _, tpl := range out.Templates {
+		if tpl.ID == "templates/golangci.yml" {
+			tplFound = true
+			if tpl.DestHint != ".golangci.yml" {
+				t.Errorf("DestHint = %q, want .golangci.yml", tpl.DestHint)
+			}
+		}
+	}
+	if !tplFound {
+		t.Fatalf("list_guidelines(scope=go) did not include templates/golangci.yml: %+v", out.Templates)
+	}
+}
+
+func TestListGuidelinesTool_NoTemplatesForScope(t *testing.T) {
+	session := connect(t)
+
+	var out ListGuidelinesOut
+	callToolJSON(t, session, "list_guidelines", map[string]any{"scope": "python"}, &out)
+
+	if out.Templates == nil {
+		t.Error("Templates is nil, want a non-nil empty slice")
+	}
+	if len(out.Templates) != 0 {
+		t.Errorf("Templates = %+v, want none for scope=python", out.Templates)
+	}
 }
 
 func TestGetGuidelineTool(t *testing.T) {
@@ -198,10 +285,37 @@ func TestGetGuidelineTool(t *testing.T) {
 		t.Error("Content is empty, want full document text")
 	}
 
+	tplFound := false
+	for _, tpl := range out.ReferencedTemplates {
+		if tpl.ID == "templates/golangci.yml" {
+			tplFound = true
+			if tpl.DestHint != ".golangci.yml" {
+				t.Errorf("DestHint = %q, want .golangci.yml", tpl.DestHint)
+			}
+		}
+	}
+	if !tplFound {
+		t.Fatalf("get_guideline(languages/go.md) ReferencedTemplates missing templates/golangci.yml: %+v", out.ReferencedTemplates)
+	}
+
 	var sectionOut GetGuidelineOut
 	callToolJSON(t, session, "get_guideline", map[string]any{"id": "languages/go.md", "section": "libraries"}, &sectionOut)
 	if sectionOut.Content == "" {
 		t.Error("section Content is empty")
+	}
+}
+
+func TestGetGuidelineTool_NoReferencedTemplates(t *testing.T) {
+	session := connect(t)
+
+	var out GetGuidelineOut
+	callToolJSON(t, session, "get_guideline", map[string]any{"id": "docker.md"}, &out)
+
+	if out.ReferencedTemplates == nil {
+		t.Error("ReferencedTemplates is nil, want a non-nil empty slice")
+	}
+	if len(out.ReferencedTemplates) != 0 {
+		t.Errorf("ReferencedTemplates = %+v, want none for docker.md", out.ReferencedTemplates)
 	}
 }
 
@@ -320,6 +434,10 @@ func listFiles(t *testing.T, root string) []string {
 	return files
 }
 
+// TestAddGuidanceTool also covers confirmAppend's no-elicitation-capability
+// path: connectWritable's client sets no ElicitationHandler, so it declares
+// no elicitation capability at initialize, and the write must proceed
+// without a confirmation round trip.
 func TestAddGuidanceTool(t *testing.T) {
 	session, _ := connectWritable(t)
 
@@ -363,6 +481,90 @@ func TestAddGuidanceTool_Section(t *testing.T) {
 	callToolJSON(t, session, "get_guideline", map[string]any{"id": "languages/go.md", "section": "libraries"}, &sectionOut)
 	if !strings.Contains(sectionOut.Content, "Also consider golang.org/x/sync for errgroup.") {
 		t.Fatalf("Libraries section does not contain the appended text: %q", sectionOut.Content)
+	}
+}
+
+func TestAddGuidanceTool_ElicitationAccept(t *testing.T) {
+	session, dir := connectWritableElicit(t, func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		if !strings.Contains(req.Params.Message, "languages/go.md") {
+			t.Errorf("elicitation message = %q, want it to name the target document", req.Params.Message)
+		}
+		if !strings.Contains(req.Params.Message, "Never use panic for expected error paths.") {
+			t.Errorf("elicitation message = %q, want it to contain the exact text to append", req.Params.Message)
+		}
+		return &mcp.ElicitResult{Action: "accept"}, nil
+	})
+
+	var addOut AddGuidanceOut
+	callToolJSON(t, session, "add_guidance", map[string]any{
+		"id":      "languages/go.md",
+		"content": "Never use panic for expected error paths.",
+	}, &addOut)
+
+	data, err := os.ReadFile(filepath.Join(dir, "languages/go.md"))
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	if !strings.Contains(string(data), "Never use panic for expected error paths.") {
+		t.Fatalf("file on disk does not contain the appended text after an accepted elicitation: %q", data)
+	}
+}
+
+func TestAddGuidanceTool_ElicitationDecline(t *testing.T) {
+	session, dir := connectWritableElicit(t, func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		return &mcp.ElicitResult{Action: "decline"}, nil
+	})
+	ctx := context.Background()
+
+	path := filepath.Join(dir, "languages/go.md")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "add_guidance",
+		Arguments: map[string]any{"id": "languages/go.md", "content": "Never use panic for expected error paths."},
+	})
+	if err != nil {
+		t.Fatalf("CallTool failed transport-level: %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("expected an error result when the user declines the elicitation")
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("file changed after a declined elicitation:\nbefore: %q\nafter:  %q", before, after)
+	}
+}
+
+// A client can advertise elicitation and still be unable to serve the
+// request — most importantly on a session negotiated at protocol version
+// 2026-07-28 or later, where SEP-2322 forbids server-initiated elicitation
+// outright. That is the "elicitation unavailable" case, not a refusal, so
+// the write proceeds and the host's own tool-approval prompt is the gate.
+// Without this fallback add_guidance would be dead on any such client.
+func TestAddGuidanceTool_ElicitationUnavailableFallsBack(t *testing.T) {
+	session, dir := connectWritableElicit(t, func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		return nil, fmt.Errorf("elicitation/create cannot be sent on this protocol version")
+	})
+
+	var addOut AddGuidanceOut
+	callToolJSON(t, session, "add_guidance", map[string]any{
+		"id":      "languages/go.md",
+		"content": "Never use panic for expected error paths.",
+	}, &addOut)
+
+	data, err := os.ReadFile(filepath.Join(dir, "languages/go.md"))
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	if !strings.Contains(string(data), "Never use panic for expected error paths.") {
+		t.Fatalf("write did not proceed when elicitation was unavailable: %q", data)
 	}
 }
 
@@ -449,4 +651,71 @@ func equalStringSlices(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// TestOutputSchemasHaveNoNullableTypes guards the schema-portability fix in
+// outputSchemaFor. The jsonschema generator marks every Go slice as
+// ["null","array"], which is legal JSON Schema but is refused or silently
+// dropped by several MCP clients. The walk is generic over marshalled JSON
+// rather than over the Go structs, so it keeps working as the output types
+// change.
+func TestOutputSchemasHaveNoNullableTypes(t *testing.T) {
+	session, _ := connectWritable(t)
+
+	res, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools failed: %v", err)
+	}
+	if len(res.Tools) == 0 {
+		t.Fatal("ListTools returned no tools")
+	}
+
+	for _, tool := range res.Tools {
+		if tool.OutputSchema == nil {
+			t.Errorf("tool %q has no output schema", tool.Name)
+			continue
+		}
+		raw, err := json.Marshal(tool.OutputSchema)
+		if err != nil {
+			t.Fatalf("marshalling %q output schema: %v", tool.Name, err)
+		}
+		var node any
+		if err := json.Unmarshal(raw, &node); err != nil {
+			t.Fatalf("unmarshalling %q output schema: %v", tool.Name, err)
+		}
+		for _, path := range nullableTypePaths(node, tool.Name) {
+			t.Errorf("%s: \"type\" is an array containing \"null\"; several MCP clients "+
+				"reject or drop such a tool. Schema: %s", path, raw)
+		}
+	}
+}
+
+// nullableTypePaths returns the dotted paths of every object in node whose
+// "type" is an array containing "null".
+func nullableTypePaths(node any, path string) []string {
+	var bad []string
+	switch n := node.(type) {
+	case map[string]any:
+		if types, ok := n["type"].([]any); ok {
+			for _, ty := range types {
+				if ty == "null" {
+					bad = append(bad, path+".type")
+					break
+				}
+			}
+		}
+		keys := make([]string, 0, len(n))
+		for k := range n {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			bad = append(bad, nullableTypePaths(n[k], path+"."+k)...)
+		}
+	case []any:
+		for i, v := range n {
+			bad = append(bad, nullableTypePaths(v, fmt.Sprintf("%s[%d]", path, i))...)
+		}
+	}
+	return bad
 }

@@ -110,6 +110,25 @@ across every project reading through this server, `-write` requires a bearer
 token whenever the transport is HTTP (see below); over stdio the token is not
 needed, since only the local process that spawned the server can reach it.
 
+The guidelines are a living guide, not a spec. An agent is told to prefer them
+over language and tool defaults, but to say so in its reply when a project does
+something differently and its way is better — rather than silently conforming
+the project to the guide. Feeding that back into the guide is what
+`add_guidance` is for, and it only happens when you say so:
+
+- The tool description states it may be called only after you have explicitly
+  approved that specific text, never on the agent's own judgment.
+- `ToolAnnotations` mark it as non-read-only, so a conformant client renders a
+  real confirmation rather than treating it as a read.
+- The handler calls MCP elicitation to show you the exact text and target
+  document, and refuses to write if you decline or dismiss it.
+
+Elicitation is the enforced gate, but only when the client offers it. A client
+that never advertises the capability — or one on protocol version 2026-07-28 or
+later, where SEP-2322 forbids server-initiated elicitation — falls back to the
+host's own MCP tool-approval prompt, which is what Claude Code shows before
+running an MCP tool unless the tool has been allowlisted.
+
 ## Deploying to a VPS
 
 The HTTP transport is meant for one server reachable from several machines,
