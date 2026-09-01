@@ -40,7 +40,11 @@ git clone https://github.com/lepinkainen/llm-shared ~/projects/llm-shared
 
 ## Usage
 
-Register with Claude Code:
+`task install` registers the local stdio binary as **`playbook-dev`**, local
+scope (this repo only) — a development affordance, not how the server is
+normally used day to day. The production instance is a remote HTTP
+deployment registered by hand as **`playbook`**, user scope; see
+[Deploying to a VPS](#deploying-to-a-vps).
 
 ```sh
 task install
@@ -49,7 +53,7 @@ task install
 or by hand:
 
 ```sh
-claude mcp add playbook --scope user -- \
+claude mcp add playbook-dev --scope local -- \
   /path/to/playbook/build/playbook -root /path/to/llm-shared
 ```
 
@@ -60,13 +64,14 @@ Run it directly:
 playbook -root /path/to/llm-shared
 
 # streamable HTTP
-playbook -transport http -addr :8080 -root /path/to/llm-shared
+playbook -transport http -addr 127.0.0.1:8080 -root /path/to/llm-shared
 
 # writable, over stdio
 playbook -root /path/to/llm-shared -write
 ```
 
-`-root` may also be supplied as the `PLAYBOOK_ROOT` environment variable.
+`-root` may also be supplied as the `PLAYBOOK_ROOT` environment variable, and
+`-addr` as `PLAYBOOK_ADDR` (default `127.0.0.1:8080`).
 
 ### Tools
 
@@ -131,30 +136,81 @@ running an MCP tool unless the tool has been allowlisted.
 
 ## Deploying to a VPS
 
-The HTTP transport is meant for one server reachable from several machines,
-behind a reverse proxy that terminates TLS (Caddy, nginx, etc. — this project
-does not include one):
+The HTTP transport runs as one instance on an **arm64** VPS, supervised by a
+systemd *user* unit, reachable day to day over Tailscale and occasionally
+over a public HTTPS funnel. This is the deployment that gets used daily; local
+stdio (below) is for developing the server itself.
+
+The checkout on the VPS is writable and the server runs with `-write`. Git is
+entirely the operator's business — there is no sync timer, no commit/push
+automation, no deploy key. `add_guidance` writes land uncommitted in the
+checkout, same as anywhere else this server runs; `git commit`/`git push` in
+that directory, by hand or by your own cron job, is what ships them.
+
+### Deploying
 
 ```sh
-task build-linux
-export PLAYBOOK_TOKEN=$(openssl rand -hex 32)
-./build/playbook-linux-amd64 -transport http -addr :8080 \
-  -root /path/to/llm-shared -write
+task publish   # builds build/playbook-linux-arm64, uploads it, restarts the unit
 ```
 
-Points to note:
+`scripts/publish.sh` (invoked by the task) reads `$PUBLISH_DESTINATION`
+(`user@host:bin/`), uploads atomically (`<path>.new` then `mv -f`), installs
+`configs/systemd/playbook.service`, validates the checkout against the new
+binary with `-check` before restarting, and dumps `journalctl` on a failed
+restart.
 
-- `PLAYBOOK_TOKEN` (or `-auth-token-file`, a path to a file containing the
-  token) gates `/mcp` and `/`. There is no `-auth-token` flag — argv is visible
-  in `ps` to every user on the host. `/whoami` stays unauthenticated by
-  convention.
-- With `-write` and no token configured, the server refuses to start rather
-  than serve an unauthenticated write endpoint. Without `-write`, a missing
-  token is only a startup warning.
-- The checkout on the VPS accumulates uncommitted edits as agents call
-  `add_guidance`. Nothing in this server commits or pushes them — that's a
-  cron job, a systemd timer, or a person, running `git commit` and `git push`
-  in the mounted directory out of band.
+### First-time setup on the VPS
+
+```sh
+mkdir -p ~/.config/playbook
+cp configs/playbook.env.example ~/.config/playbook/env   # then edit it
+chmod 600 ~/.config/playbook/env                         # holds the bearer token
+loginctl enable-linger $(whoami)                          # survive logout, needs admin once
+```
+
+`~/.config/playbook/env` sets `PLAYBOOK_ADDR`, `PLAYBOOK_ROOT` and
+`PLAYBOOK_TOKEN` (`openssl rand -hex 32`) — everything variable to this host,
+so the unit itself never needs editing. The VPS runs other services, so pick
+whatever port on `PLAYBOOK_ADDR` is actually free.
+
+### Reaching it
+
+**Private (the default): no proxy at all.** Set `PLAYBOOK_ADDR` to the
+tailnet address directly — `100.x.y.z:PORT`, not `0.0.0.0`, which would also
+bind any public interface the host has — and reach it at
+`http://<host>.ts.net:PORT/mcp`. Tailscale is already WireGuard-encrypted, so
+there's no TLS to add and nothing extra to run. The bearer token still
+matters here: it's what distinguishes you from any other device on the
+tailnet.
+
+**Public, when Tailscale isn't available:**
+
+```sh
+tailscale funnel --bg --https=443 http://127.0.0.1:PORT
+```
+
+Public HTTPS on `<host>.ts.net` with no firewall port, DNS, or cert to manage.
+Set `PLAYBOOK_ADDR` to `127.0.0.1:PORT` while funnel fronts it.
+
+A custom domain via Caddy is possible but not shipped; point a `Caddyfile` at
+`reverse_proxy 127.0.0.1:PORT` if you want one.
+
+### Registering the client
+
+Two handles, so a `task install` during development never shadows production:
+
+- **`playbook`** — user scope, the remote deployment, registered by hand
+  (the token shouldn't be baked into a repo task):
+  ```sh
+  claude mcp add --transport http playbook http://<host>.ts.net:PORT/mcp \
+    --header "Authorization: Bearer $PLAYBOOK_TOKEN"
+  ```
+  Plain `http` is correct over the tailnet — the transport is already
+  encrypted. Use `https://<host>.ts.net/mcp` instead when funnel is fronting
+  it.
+- **`playbook-dev`** — local scope, the stdio binary, registered by
+  `task install` (see below). Applies only inside this repo, so tools read as
+  `mcp__playbook-dev__*` while developing.
 
 ## Development
 
@@ -167,7 +223,7 @@ task inspect # open the MCP Inspector against the stdio server
 
 ## Requirements
 
-- Go 1.26+
+- Go 1.27+
 - [go-task](https://taskfile.dev/) for the build tasks
 - A local checkout of `llm-shared`
 

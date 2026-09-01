@@ -47,14 +47,21 @@ func run() error {
 		write         bool
 		authTokenFile string
 		printVersion  bool
+		check         bool
 	)
+
+	addrDefault := os.Getenv("PLAYBOOK_ADDR")
+	if addrDefault == "" {
+		addrDefault = "127.0.0.1:8080"
+	}
 
 	flag.StringVar(&root, "root", os.Getenv("PLAYBOOK_ROOT"), "path to the mounted llm-shared checkout (default: $PLAYBOOK_ROOT)")
 	flag.StringVar(&transport, "transport", "stdio", "transport to serve on: stdio or http")
-	flag.StringVar(&addr, "addr", ":8080", "address to listen on for -transport=http")
+	flag.StringVar(&addr, "addr", addrDefault, "address to listen on for -transport=http (default: $PLAYBOOK_ADDR, or 127.0.0.1:8080)")
 	flag.BoolVar(&write, "write", false, "enable the add_guidance write tool (default: read-only)")
 	flag.StringVar(&authTokenFile, "auth-token-file", "", "path to a file containing the bearer token required for HTTP requests (or set $PLAYBOOK_TOKEN); there is no -auth-token flag, since argv is visible in ps to every user on the host")
 	flag.BoolVar(&printVersion, "version", false, "print version and exit")
+	flag.BoolVar(&check, "check", false, "validate -root and exit, without serving")
 	flag.Parse()
 
 	if printVersion {
@@ -69,6 +76,11 @@ func run() error {
 	c, err := catalog.New(root)
 	if err != nil {
 		return fmt.Errorf("initializing catalog: %w", err)
+	}
+
+	if check {
+		fmt.Println("ok")
+		return nil
 	}
 
 	srv := mcpserver.New(c, version, write)
@@ -113,10 +125,20 @@ func loadToken(authTokenFile string) (string, error) {
 func runHTTP(srv *mcp.Server, addr, token string) error {
 	mux := http.NewServeMux()
 
-	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
-	var handler http.Handler = mcpHandler
+	mcpHandler := mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{
+			SessionTimeout: 30 * time.Minute,
+			// The listener may be a loopback address behind a reverse proxy
+			// (tailscale funnel), which would otherwise 403 every request:
+			// the SDK's DNS-rebinding guard keys off the listener being
+			// loopback, not the deployment's real trust boundary. Cross-origin
+			// protection below is the correct check for that boundary instead.
+			DisableLocalhostProtection: true,
+		})
+	handler := http.NewCrossOriginProtection().Handler(mcpHandler)
 	if token != "" {
-		handler = httpx.RequireBearer(token, mcpHandler)
+		handler = httpx.RequireBearer(token, handler)
 	}
 	mux.Handle("/mcp", handler)
 	mux.Handle("/", handler)
@@ -128,6 +150,9 @@ func runHTTP(srv *mcp.Server, addr, token string) error {
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		// No WriteTimeout: responses are text/event-stream and a write
+		// deadline would sever live SSE streams.
+		IdleTimeout: 120 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

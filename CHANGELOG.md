@@ -30,9 +30,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-auth-token-file` flag and `$LLM_SHARED_TOKEN` bearer auth on the HTTP
   transport, required to start with `-write`, applied to `/mcp` and `/` but
   not `/whoami`
+- Production HTTP defaults: `SessionTimeout` (idle sessions previously never
+  closed) and `DisableLocalhostProtection` on the streamable HTTP handler
+  (loopback binds behind a reverse proxy previously 403'd every request),
+  `http.NewCrossOriginProtection()` wrapping in its place, and `IdleTimeout`
+  on the `http.Server` (`WriteTimeout` deliberately left unset — it would
+  sever SSE streams)
+- `-addr` reads a `PLAYBOOK_ADDR` environment fallback, matching `-root`
+- `-check` flag: validates `-root` against the catalog and exits, without
+  serving — used by `scripts/publish.sh` to gate a restart on a bad checkout
+- Rejected/unauthenticated HTTP requests now log a warning with the remote
+  address and path (never the supplied token)
+- `configs/systemd/playbook.service` (systemd user unit) and
+  `configs/playbook.env.example`, following the `feed-forge` deployment
+  pattern: address, root and token all come from the environment file, so the
+  unit itself never needs editing
+- `scripts/publish.sh` and a `task publish`: atomic upload, `-check`
+  validation with the new binary, and a service restart
+- `task install` now registers the stdio binary as `playbook-dev` (local
+  scope); the remote deployment is registered by hand as `playbook` (user
+  scope), documented in the README
 
 ### Changed
 
+- `build-linux` now targets arm64 (the VPS architecture) instead of amd64,
+  parameterized via a `GOARCH` var, adds `-trimpath` and `-s -w`, and no
+  longer depends on `lint` (which runs `gofmt -w` and would mutate source
+  mid-build)
 - Renamed the project from `llm-shared-mcp` to `playbook`: module path is now
   `github.com/lepinkainen/playbook-mcp`, the MCP server identifies itself as
   `playbook`, resource URIs use the `playbook://` scheme, and the

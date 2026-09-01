@@ -1,0 +1,36 @@
+# playbook MCP server, as a systemd user unit.
+#
+# Install:
+#   cp configs/systemd/playbook.service ~/.config/systemd/user/
+#   mkdir -p ~/.config/playbook && cp configs/playbook.env.example ~/.config/playbook/env
+#   chmod 600 ~/.config/playbook/env   # it holds the bearer token
+#   $EDITOR ~/.config/playbook/env     # set PLAYBOOK_ADDR, PLAYBOOK_ROOT, PLAYBOOK_TOKEN
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now playbook
+# The user needs lingering so the unit survives logout:
+#   loginctl enable-linger <user>        (one-time, needs admin)
+#
+# `task publish` installs this unit and restarts the service as part of a
+# deploy; a restart (not a reload) is what picks up a new binary.
+#
+# Logs:
+#   journalctl --user -u playbook -f
+
+[Unit]
+Description=playbook MCP server for shared development conventions
+
+[Service]
+Type=simple
+# Address, root and token all come from the environment file, so this unit
+# never needs editing: PLAYBOOK_ADDR, PLAYBOOK_ROOT, PLAYBOOK_TOKEN.
+ExecStart=%h/bin/playbook -transport http -write
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+# Keep it chmod 600 — it holds the bearer token. No leading '-': under
+# -write the token is mandatory, so a missing file should fail the unit
+# loudly rather than start a server that refuses to bind anyway.
+EnvironmentFile=%h/.config/playbook/env
+
+[Install]
+WantedBy=default.target

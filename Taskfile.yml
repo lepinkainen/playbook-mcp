@@ -5,7 +5,8 @@ version: '3'
 vars:
   BUILD_DIR: build
   PROJECT_NAME: playbook
-  PKG: github.com/lepinkainen/playbook-mcp
+  # Deploy target; VPS is arm64, override with GOARCH=amd64 if that changes.
+  GOARCH: '{{.GOARCH | default "arm64"}}'
   # Default mounted llm-shared checkout, override with PLAYBOOK_ROOT
   PLAYBOOK_ROOT: '{{.PLAYBOOK_ROOT | default "/Users/shrike/projects/llm-shared"}}'
   VERSION:
@@ -35,14 +36,15 @@ tasks:
 
   build-linux:
     desc: Build for Linux (VPS deployment)
-    deps: [test, lint]
+    # No lint dep: lint runs gofmt -w, which would mutate source mid-build.
+    deps: [test]
     env:
       GOOS: linux
-      GOARCH: amd64
+      GOARCH: '{{.GOARCH}}'
       CGO_ENABLED: '0'
     cmds:
       - mkdir -p {{.BUILD_DIR}}
-      - go build -v -ldflags="{{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.PROJECT_NAME}}-linux-amd64 .
+      - go build -v -trimpath -ldflags="-s -w {{.LDFLAGS}}" -o {{.BUILD_DIR}}/{{.PROJECT_NAME}}-linux-{{.GOARCH}} .
 
   build-ci:
     desc: Build for CI/CD (build only)
@@ -78,6 +80,12 @@ tasks:
       - go vet ./...
       - golangci-lint run
 
+  publish:
+    desc: Deploy build/{{.PROJECT_NAME}}-linux-{{.GOARCH}} to $PUBLISH_DESTINATION and restart the systemd service
+    deps: [build-linux]
+    cmds:
+      - scripts/publish.sh {{.VERSION}} {{.BUILD_DIR}}/{{.PROJECT_NAME}}-linux-{{.GOARCH}}
+
   clean:
     desc: Clean build artifacts
     cmds:
@@ -108,10 +116,10 @@ tasks:
       - npx @modelcontextprotocol/inspector ./{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.PLAYBOOK_ROOT}}
 
   install:
-    desc: Register the server with Claude Code (user scope)
+    desc: Register the local stdio binary with Claude Code as playbook-dev (local scope, this repo only) — development only; the remote deployment is registered by hand as "playbook", see README
     deps: [build-go]
     cmds:
-      - claude mcp add playbook --scope user -- {{.TASKFILE_DIR}}/{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.PLAYBOOK_ROOT}}
+      - claude mcp add playbook-dev --scope local -- {{.TASKFILE_DIR}}/{{.BUILD_DIR}}/{{.PROJECT_NAME}} -root {{.PLAYBOOK_ROOT}}
 
   # Advisory tooling (not part of `lint`)
   vuln-go:

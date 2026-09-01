@@ -36,9 +36,12 @@ any project can add guidance and have it stick.
 
 ## Direction
 
-A public HTTPS deployment on a VPS, reachable from several machines, behind a
-reverse proxy and a bearer token — this is now real, not aspirational. Local
-stdio use remains the default for a single machine.
+A single instance runs on an arm64 VPS, supervised by a systemd user unit —
+this is now real, not aspirational. It is reached over Tailscale day to day
+(no proxy, no TLS to manage — the tailnet is already encrypted) and
+occasionally over a public HTTPS funnel when Tailscale isn't available. That
+VPS instance is the one actually used; local stdio is for developing the
+server itself, not for daily work. A bearer token gates both paths.
 
 MCP prompts are deliberately absent. They are worth adding only once real usage
 shows which bundles of documents repeat.
@@ -68,3 +71,12 @@ shows which bundles of documents repeat.
   detects changed files by mtime on each request, so no restart is needed.
 - Dependencies are limited to the official MCP Go SDK and the standard
   library.
+- **`DisableLocalhostProtection` is set deliberately, not a lapse.** The SDK's
+  default DNS-rebinding guard 403s every request whose listener is loopback
+  and whose `Host` header isn't — which is exactly what a reverse proxy in
+  front of a loopback bind produces (the public funnel path). That guard
+  defends against a browser on the same host attacking a local server; a VPS
+  has no browser. `http.NewCrossOriginProtection()` (stdlib, Go 1.25+) wraps
+  the handler instead, checking `Sec-Fetch-Site`/`Origin` — the right check
+  for this trust boundary, and the SDK's own `CrossOriginProtection` option is
+  deprecated in favour of exactly this middleware.
