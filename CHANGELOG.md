@@ -53,10 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `build-linux` now targets arm64 (the VPS architecture) instead of amd64,
-  parameterized via a `GOARCH` var, adds `-trimpath` and `-s -w`, and no
-  longer depends on `lint` (which runs `gofmt -w` and would mutate source
-  mid-build)
+- `build-linux` takes a `GOARCH` var (default `amd64`, the VPS architecture),
+  adds `-trimpath` and `-s -w`, and no longer depends on `lint` (which runs
+  `gofmt -w` and would mutate source mid-build)
 - Renamed the project from `llm-shared-mcp` to `playbook`: module path is now
   `github.com/lepinkainen/playbook-mcp`, the MCP server identifies itself as
   `playbook`, resource URIs use the `playbook://` scheme, and the

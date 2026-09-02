@@ -136,7 +136,7 @@ running an MCP tool unless the tool has been allowlisted.
 
 ## Deploying to a VPS
 
-The HTTP transport runs as one instance on an **arm64** VPS, supervised by a
+The HTTP transport runs as one instance on a Linux VPS, supervised by a
 systemd *user* unit, reachable day to day over Tailscale and occasionally
 over a public HTTPS funnel. This is the deployment that gets used daily; local
 stdio (below) is for developing the server itself.
@@ -150,7 +150,7 @@ that directory, by hand or by your own cron job, is what ships them.
 ### Deploying
 
 ```sh
-task publish   # builds build/playbook-linux-arm64, uploads it, restarts the unit
+task publish   # builds build/playbook-linux-amd64, uploads it, restarts the unit
 ```
 
 `scripts/publish.sh` (invoked by the task) reads `$PUBLISH_DESTINATION`

@@ -36,7 +36,7 @@ any project can add guidance and have it stick.
 
 ## Direction
 
-A single instance runs on an arm64 VPS, supervised by a systemd user unit —
+A single instance runs on a Linux VPS, supervised by a systemd user unit —
 this is now real, not aspirational. It is reached over Tailscale day to day
 (no proxy, no TLS to manage — the tailnet is already encrypted) and
 occasionally over a public HTTPS funnel when Tailscale isn't available. That

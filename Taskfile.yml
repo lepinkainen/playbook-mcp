@@ -5,8 +5,9 @@ version: '3'
 vars:
   BUILD_DIR: build
   PROJECT_NAME: playbook
-  # Deploy target; VPS is arm64, override with GOARCH=amd64 if that changes.
-  GOARCH: '{{.GOARCH | default "arm64"}}'
+  # Deploy target; endymion is x86_64 Debian. Override with GOARCH=arm64 if
+  # that changes — a mismatch shows up as "Exec format error" during publish.
+  GOARCH: '{{.GOARCH | default "amd64"}}'
   # Default mounted llm-shared checkout, override with PLAYBOOK_ROOT
   PLAYBOOK_ROOT: '{{.PLAYBOOK_ROOT | default "/Users/shrike/projects/llm-shared"}}'
   VERSION:
