@@ -48,6 +48,9 @@ func TestClassification(t *testing.T) {
 		{id: "templates/golangci.yml", wantFound: true, wantKind: "template", wantScopes: []string{"go"}, wantDest: ".golangci.yml"},
 		{id: "templates/gitignore-go", wantFound: true, wantKind: "template", wantScopes: []string{"go"}, wantDest: ".gitignore"},
 		{id: "templates/Taskfile.yml", wantFound: true, wantKind: "template", wantScopes: []string{"generic"}, wantDest: "Taskfile.yml"},
+		// Swift scope, and deliberately no dest hint — it lives beside the
+		// Swift sources, whose directory differs per project.
+		{id: "templates/airbnb.swiftformat", wantFound: true, wantKind: "template", wantScopes: []string{"swift"}, wantDest: ""},
 		{id: "scripts/setup.sh", wantFound: true, wantKind: "template", wantScopes: []string{"generic"}},
 		{id: "create-gh-labels.sh", wantFound: true, wantKind: "template", wantScopes: []string{"generic"}},
 

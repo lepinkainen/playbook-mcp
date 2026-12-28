@@ -206,11 +206,13 @@ func registerListTemplates(s *mcp.Server, c *catalog.Catalog, reg *resourceRegis
 		Description: "List the prescribed starter files and config templates for this workspace: a " +
 			"Taskfile.yml (build/test/lint task runner), golangci-lint v2 config, Dockerfiles (pure-Go and " +
 			"CGO variants) and docker-compose, GitHub Actions CI/release workflows and a GHCR " +
-			"build-and-push workflow, Dependabot config, and language-specific .gitignore files for Go, " +
-			"Python, and JavaScript. Use these both to scaffold a new project and to audit an existing " +
-			"one: filter with `language`, then check each result's `dest_hint` — where the file belongs " +
-			"in a consuming project, e.g. '.golangci.yml' or '.github/workflows/ci.yml' — against what's " +
-			"actually on disk.",
+			"build-and-push workflow, Dependabot config, a SwiftFormat config (Airbnb style guide), and " +
+			"language-specific .gitignore files for Go, Python, and JavaScript. Use these both to " +
+			"scaffold a new project and to audit an existing one: filter with `language`, then check " +
+			"each result's `dest_hint` — where the file belongs in a consuming project, e.g. " +
+			"'.golangci.yml' or '.github/workflows/ci.yml' — against what's actually on disk. A few " +
+			"templates have no `dest_hint` because they have no single correct location; fetch those " +
+			"by id rather than assuming they are missing from the project.",
 		OutputSchema: outputSchemaFor[ListTemplatesOut](),
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in ListTemplatesIn) (*mcp.CallToolResult, ListTemplatesOut, error) {
 		syncResources(s, c, reg, h)

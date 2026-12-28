@@ -115,6 +115,9 @@ var (
 		"gitignore-python": true,
 		"python-ci.yml":    true,
 	}
+	templateSwiftBasenames = map[string]bool{
+		"airbnb.swiftformat": true,
+	}
 )
 
 func templateScopes(id string) []string {
@@ -126,6 +129,8 @@ func templateScopes(id string) []string {
 		return []string{"javascript"}
 	case templatePyBasenames[base]:
 		return []string{"python"}
+	case templateSwiftBasenames[base]:
+		return []string{"swift"}
 	default:
 		return []string{"generic"}
 	}
@@ -134,6 +139,11 @@ func templateScopes(id string) []string {
 // destHints maps a template's full repo-relative ID to where it should be
 // copied in a consuming project. Entries with no known destination are
 // simply absent, and destHint returns "".
+//
+// templates/airbnb.swiftformat is deliberately absent rather than overlooked:
+// it belongs next to the Swift sources, and that directory differs per project
+// ("apple/", "tray/"), so there is no single correct path. A wrong hint is
+// worse than none, since callers check the hint against what is on disk.
 var destHints = map[string]string{
 	"templates/golangci.yml":                        ".golangci.yml",
 	"templates/gitignore-go":                        ".gitignore",
